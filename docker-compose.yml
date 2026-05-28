@@ -1,0 +1,57 @@
+version: '3.9'
+
+services:
+
+  # ── PostgreSQL ────────────────────────────────────────────────────────────
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       datalyze
+      POSTGRES_USER:     datalyze
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datalyze"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Flask Backend ─────────────────────────────────────────────────────────
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL:    postgresql://datalyze:${DB_PASSWORD:-changeme}@db:5432/datalyze
+      SECRET_KEY:      ${SECRET_KEY:-change-this-in-production}
+      JWT_SECRET_KEY:  ${JWT_SECRET_KEY:-change-this-jwt-secret}
+      ENCRYPT_KEY:     ${ENCRYPT_KEY:-}
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/auth/me"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── React Frontend (Nginx) ────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+
+volumes:
+  pgdata:
+  uploads:
